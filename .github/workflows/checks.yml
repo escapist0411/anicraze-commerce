@@ -1,0 +1,37 @@
+name: Commerce checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  handover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests
+      - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web run build
+      - name: Scan history and build
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          checksums="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$checksums"
+          awk -v file="$archive" '$2 == file' "$checksums" | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          ./gitleaks git --redact=100 --log-opts='--all --full-history' .
+          ./gitleaks dir --redact=100 apps/web/dist
